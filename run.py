@@ -66,9 +66,10 @@ def main():
                 print(f"{datetime.now()} - 数据库清理完成")
 
             print(f"{datetime.now()} - 等待 5 分钟后继续")
-        except Exception as e:
-            print(f"发生错误: {e}")
-
+        # except Exception as e:
+        #     print(f"发生错误: {e}")
+        finally:
+            print(1)
         time.sleep(300)
 
 

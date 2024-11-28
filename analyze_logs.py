@@ -52,17 +52,16 @@ def write_last_line_number(file_alias, line_number):
 def get_total_line_count(log_file_path):
     """获取文件总行数"""
     try:
-        # start = time.time()
+        start = time.time()
         with open(log_file_path, "r", encoding="utf-8") as file:
             # 遍历文件每一行，使用 enumerate 快速统计行数
             for line_count, _ in enumerate(file, start=1):
                 pass
-        # print(time.time() - start)
+        print(time.time() - start)
         return line_count
     except Exception as e:
         print(f"获取文件总行数失败: {e}")
         return -1
-
 
 def parse_log_to_csv(log_file_path, file_alias):
     """解析日志并存储到CSV文件中"""
@@ -119,10 +118,10 @@ def parse_log_to_csv(log_file_path, file_alias):
 
 def process_log_block(log_block, csv_writer):
     """处理日志块并将解析结果写入 CSV"""
-    log_data = "".join(log_block).strip()  # 将块拼接成完整字符串并去掉多余空格和换行
+    log_data = "\n".join(log_block).strip()  # 将块拼接成完整字符串并去掉多余空格和换行
 
     # 调试输出拼接后的日志块
-    # print(f"Processing log block:\n{log_data}\n{'-'*40}")
+    print(f"Processing log block:\n{log_data}\n{'-'*40}")
 
     # 使用完整正则表达式匹配日志块
     match = log_pattern.search(log_data)
@@ -139,5 +138,5 @@ def process_log_block(log_block, csv_writer):
             int(match.group('error_records')),
             float(match.group('wait_time'))
         ])
-    else:
-        print(f"No match found for block:\n{log_data}\n{'-'*40}")
+    # else:
+    #     print(f"No match found for block:\n{log_data}\n{'-'*40}")

@@ -52,10 +52,11 @@ def main():
                 temp_csv_file = parse_log_to_csv(log_file_path, file_alias)
                 print(f"{datetime.now()} - 文件 {file_alias} 解析完成，生成 CSV: {temp_csv_file}")
 
-                # 写入数据库
-                print(f"{datetime.now()} - 开始将文件 {file_alias} 数据写入数据库 {db_alias}")
-                batch_insert_to_db(db_configs[db_alias], table_name, temp_csv_file)
-                print(f"{datetime.now()} - 文件 {file_alias} 数据写入数据库 {db_alias} 完成")
+                if temp_csv_file is not None:
+                    # 写入数据库
+                    print(f"{datetime.now()} - 开始将文件 {file_alias} 数据写入数据库 {db_alias}")
+                    batch_insert_to_db(db_configs[db_alias], table_name, temp_csv_file)
+                    print(f"{datetime.now()} - 文件 {file_alias} 数据写入数据库 {db_alias} 完成")
 
             # 检查是否到清理时间
             now = datetime.now().strftime("%H:%M")

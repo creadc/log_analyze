@@ -40,9 +40,9 @@ def insert_batch(cursor, table_name, batch):
     """插入一批数据"""
     insert_query = f"""
     INSERT INTO {table_name} (
-        record_time, work_name, job_name, operator_name, total_records,
-        total_bytes, speed_mb, speed_rec, error_records, wait_time
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        record_time, work_name, job_name, operator_name, thread_id, job_id,
+        total_records, total_bytes, speed_mb, speed_rec, error_records, wait_time
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     cursor.executemany(insert_query, batch)
 

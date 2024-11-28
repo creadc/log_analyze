@@ -4,12 +4,13 @@ import csv
 import subprocess
 import time
 
-# 日志解析正则表达式（完整匹配整个块）
+# 日志解析正则表达式
 log_pattern = re.compile(
-    r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) .*?workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\].*?"
-    r"\[StepName\] (?P<operator_name>.*?) \| Records (?P<total_records>\d+) rec, (?P<total_bytes>\d+) bytes \| "
-    r"Speed (?P<speed_mb>[\d.]+)MB /s, (?P<speed_rec>[\d.]+) rec/s \| Error (?P<error_records>\d+) rec\| WaitTime (?P<wait_time>[\d.]+) s",
-    re.DOTALL  # 允许正则跨行匹配
+    r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) calculate-job-executor-(?P<thread_id>\d+)-job\[(?P<job_id>\d+)\]-workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\].*?\n"
+    r"TotalWrite .*?\n"
+    r"\[StepName\] (?P<source_operator>.*?) \| Records (?P<source_records>\d+) rec, (?P<source_bytes>\d+) bytes \| Speed (?P<source_speed>[\d.]+)(?P<source_unit>[A-Z]+) /s, (?P<source_rec_speed>[\d.]+) rec/s \| Error (?P<source_errors>\d+) rec\| WaitTime (?P<source_wait>[\d.]+) s\n"
+    r"\[StepName\] (?P<target_operator>.*?) \| Records (?P<target_records>\d+) rec, (?P<target_bytes>\d+) bytes \| Speed (?P<target_speed>[\d.]+)(?P<target_unit>[A-Z]+) /s, (?P<target_rec_speed>[\d.]+) rec/s \| Error (?P<target_errors>\d+) rec\| WaitTime (?P<target_wait>[\d.]+) s",
+    re.MULTILINE
 )
 
 BASE_DIR = "data"
@@ -63,6 +64,27 @@ def get_total_line_count(log_file_path):
         print(f"获取文件总行数失败: {e}")
         return -1
 
+def convert_speed_to_kbps(speed, unit):
+    """
+    将速度单位统一转换为 KB/s
+    :param speed: 原始速度值（浮点数或字符串形式）
+    :param unit: 原始速度单位（字符串，如 KB、MB、GB、TB）
+    :return: 转换为 KB/s 的浮点值
+    """
+    speed = float(speed)  # 确保为浮点类型
+    unit = unit.strip().upper()  # 去掉可能的空格并转换为大写
+    if unit == "KB":
+        return speed
+    elif unit == "MB":
+        return speed * 1024
+    elif unit == "GB":
+        return speed * 1024 ** 2
+    elif unit == "TB":
+        return speed * 1024 ** 3
+    else:
+        raise ValueError(f"未知单位：{unit}")
+
+
 def parse_log_to_csv(log_file_path, file_alias):
     """解析日志并存储到CSV文件中"""
     last_line_number = read_last_line_number(file_alias)
@@ -82,9 +104,8 @@ def parse_log_to_csv(log_file_path, file_alias):
                                                                   encoding="utf-8") as csv_file:
         csv_writer = csv.writer(csv_file)
         csv_writer.writerow([
-            "record_time", "work_name", "job_name", "operator_name",
-            "total_records", "total_bytes", "speed_mb", "speed_rec",
-            "error_records", "wait_time"
+            "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
+            "total_records", "total_bytes", "speed_mb", "speed_rec", "error_records", "wait_time"
         ])
 
         # 跳过已处理的行
@@ -118,25 +139,43 @@ def parse_log_to_csv(log_file_path, file_alias):
 
 def process_log_block(log_block, csv_writer):
     """处理日志块并将解析结果写入 CSV"""
-    log_data = "\n".join(log_block).strip()  # 将块拼接成完整字符串并去掉多余空格和换行
+    log_data = "\n".join(log_block).strip()  # 拼接块为完整的字符串
 
-    # 调试输出拼接后的日志块
-    print(f"Processing log block:\n{log_data}\n{'-'*40}")
+    # 匹配所有满足条件的日志段
+    matches = log_pattern.finditer(log_data)
 
-    # 使用完整正则表达式匹配日志块
-    match = log_pattern.search(log_data)
-    if match:
+    for match in matches:
+        # 提取并转换速度单位
+        source_speed = convert_speed_to_kbps(match.group('source_speed'), match.group('source_unit'))
+        target_speed = convert_speed_to_kbps(match.group('target_speed'), match.group('target_unit'))
+
+        # 第一行数据：数据来源
         csv_writer.writerow([
             match.group('record_time'),
             match.group('work_name'),
             match.group('job_name'),
-            match.group('operator_name'),
-            int(match.group('total_records')),
-            int(match.group('total_bytes')),
-            float(match.group('speed_mb')),
-            float(match.group('speed_rec')),
-            int(match.group('error_records')),
-            float(match.group('wait_time'))
+            match.group('source_operator'),
+            match.group('thread_id'),
+            match.group('job_id'),
+            int(match.group('source_records')),
+            int(match.group('source_bytes')),
+            source_speed,
+            float(match.group('source_rec_speed')),
+            int(match.group('source_errors')),
+            float(match.group('source_wait'))
         ])
-    # else:
-    #     print(f"No match found for block:\n{log_data}\n{'-'*40}")
+        # 第二行数据：数据去向
+        csv_writer.writerow([
+            match.group('record_time'),
+            match.group('work_name'),
+            match.group('job_name'),
+            match.group('target_operator'),
+            match.group('thread_id'),
+            match.group('job_id'),
+            int(match.group('target_records')),
+            int(match.group('target_bytes')),
+            target_speed,
+            float(match.group('target_rec_speed')),
+            int(match.group('target_errors')),
+            float(match.group('target_wait'))
+        ])

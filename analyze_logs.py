@@ -8,7 +8,8 @@ import time
 log_pattern = re.compile(
     r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) .*?workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\].*?"
     r"\[StepName\] (?P<operator_name>.*?) \| Records (?P<total_records>\d+) rec, (?P<total_bytes>\d+) bytes \| "
-    r"Speed (?P<speed_mb>[\d.]+)MB /s, (?P<speed_rec>[\d.]+) rec/s \| Error (?P<error_records>\d+) rec\| WaitTime (?P<wait_time>[\d.]+) s"
+    r"Speed (?P<speed_mb>[\d.]+)MB /s, (?P<speed_rec>[\d.]+) rec/s \| Error (?P<error_records>\d+) rec\| WaitTime (?P<wait_time>[\d.]+) s",
+    re.DOTALL  # 允许正则跨行匹配
 )
 
 BASE_DIR = "data"
@@ -97,11 +98,11 @@ def parse_log_to_csv(log_file_path, file_alias):
         for line in file:
             current_line_number += 1
             if line.strip() == "":  # 空行是块的分隔符
-                if buffer:
+                if buffer:  # 如果 buffer 非空，处理该块
                     process_log_block(buffer, csv_writer)
                     buffer = []  # 清空缓冲区
             else:
-                buffer.append(line)
+                buffer.append(line.strip())  # 去掉行首尾的多余空格
 
             # 如果读取到终止行号，停止读取
             if current_line_number >= total_lines:
@@ -118,7 +119,10 @@ def parse_log_to_csv(log_file_path, file_alias):
 
 def process_log_block(log_block, csv_writer):
     """处理日志块并将解析结果写入 CSV"""
-    log_data = "".join(log_block)  # 将块拼接成字符串
+    log_data = "".join(log_block).strip()  # 将块拼接成完整字符串并去掉多余空格和换行
+
+    # 调试输出拼接后的日志块
+    # print(f"Processing log block:\n{log_data}\n{'-'*40}")
 
     # 使用完整正则表达式匹配日志块
     match = log_pattern.search(log_data)
@@ -135,3 +139,5 @@ def process_log_block(log_block, csv_writer):
             int(match.group('error_records')),
             float(match.group('wait_time'))
         ])
+    else:
+        print(f"No match found for block:\n{log_data}\n{'-'*40}")

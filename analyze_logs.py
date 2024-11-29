@@ -1,4 +1,5 @@
 import os
+import platform
 import re
 import csv
 import subprocess
@@ -52,26 +53,26 @@ def write_last_line_number(file_alias, line_number):
 
 def get_total_line_count(log_file_path):
     """获取文件总行数"""
-    # 先使用wc -l命令查，如果查不到使用python查
-    try:
-        command = ['wc', '-l', f"'{log_file_path}'"]
-        print("执行命令:", ' '.join(command))
-        result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
-        line_number = result.stdout.strip()
-        print(f'wc -l: {line_number}')
-        return line_number
-    except Exception as e:
+    if platform.system() != "Windows":  # 在非 Windows 系统上优先尝试 wc -l
         try:
-            start = time.time()
-            with open(log_file_path, "r", encoding="utf-8") as file:
-                # 遍历文件每一行，使用 enumerate 快速统计行数
-                for line_count, _ in enumerate(file, start=1):
-                    pass
-            print(time.time() - start)
-            return line_count
+            command = ['wc', '-l', log_file_path]
+            result = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True)
+            line_count = result.stdout.split()[0]  # wc 输出的行数在第一部分
+            return int(line_count)
         except Exception as e:
-            print(f"获取文件总行数失败: {e}")
-            return -1
+            print(f"wc -l 命令失败: {e}")
+
+    # 使用 Python 遍历统计行数
+    try:
+        start = time.time()
+        with open(log_file_path, "r", encoding="utf-8") as file:
+            for line_count, _ in enumerate(file, start=1):
+                pass
+        print(f"Python 行数统计耗时: {time.time() - start:.2f}秒")
+        return line_count
+    except Exception as e:
+        print(f"读取文件失败: {e}")
+        return -1
 
 
 def convert_speed_to_kbps(speed, unit):

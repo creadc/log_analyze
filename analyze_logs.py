@@ -1,19 +1,18 @@
 import os
-import platform
 import re
 import csv
 import subprocess
 import time
+import platform
 
 # 日志解析正则表达式
-log_pattern = re.compile(
-    r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) calculate-job-executor-(?P<thread_id>\d+)-job\[(?P<job_id>\d+)\]-workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\].*?\n"
-    r"TotalWrite .*?\n"
-    r"\[StepName\] (?P<source_operator>.*?) \| Records (?P<source_records>\d+) rec, (?P<source_bytes>\d+) bytes \| Speed (?P<source_speed>[\d.]+)(?P<source_unit>[A-Z]+) /s, (?P<source_rec_speed>[\d.]+) rec/s \| Error (?P<source_errors>\d+) rec\| WaitTime (?P<source_wait>[\d.]+) s\n"
-    r"\[StepName\] (?P<target_operator>.*?) \| Records (?P<target_records>\d+) rec, (?P<target_bytes>\d+) bytes \| Speed (?P<target_speed>[\d.]+)(?P<target_unit>[A-Z]+) /s, (?P<target_rec_speed>[\d.]+) rec/s \| Error (?P<target_errors>\d+) rec\| WaitTime (?P<target_wait>[\d.]+) s",
-    re.MULTILINE
+step_pattern = re.compile(
+    r"\[StepName\] (?P<operator_name>.*?) \| Records (?P<total_records>\d+) rec, (?P<total_bytes>\d+) bytes \| "
+    r"Speed (?P<speed>[\d.]+)(?P<unit>[A-Z]+) /s, (?P<speed_rec>[\d.]+) rec/s \| Error (?P<error_records>\d+) rec\| "
+    r"WaitTime (?P<wait_time>[\d.]+) s"
 )
 
+# 其他路径定义
 BASE_DIR = "data"
 CSV_DIR = os.path.join(BASE_DIR, "csv")
 RECORD_DIR = os.path.join(BASE_DIR, "record")
@@ -22,6 +21,7 @@ os.makedirs(CSV_DIR, exist_ok=True)
 os.makedirs(RECORD_DIR, exist_ok=True)
 
 
+# 工具函数
 def get_last_line_file(file_alias):
     """获取行号记录文件路径"""
     return os.path.join(RECORD_DIR, f"last_read_line_{file_alias}.txt")
@@ -40,8 +40,9 @@ def read_last_line_number(file_alias):
             try:
                 return int(f.read().strip())  # 返回记录的行号
             except ValueError:
-                return -1  # 如果文件内容无效，返回-1
-    return -1  # 如果文件不存在，返回-1
+                print('读取最后一行记录异常，重置为0')
+                return 0
+    return 0  # 如果文件不存在，返回0
 
 
 def write_last_line_number(file_alias, line_number):
@@ -75,15 +76,30 @@ def get_total_line_count(log_file_path):
         return -1
 
 
+def extract_relevant_lines_with_stream(log_file_path, start_line, end_line="$"):
+    """
+    使用 sed 和 awk 提取日志块。
+
+    参数:
+    - log_file_path: 日志文件路径
+    - start_line: 起始行
+    - end_line: 结束行，默认为 '$' 表示到文件末尾
+    """
+    command = (
+        f"sed -n '{start_line},{end_line}p' {log_file_path} | "
+        "awk '/TotalWrite/ { print prevLine; print; prevLine = \"\"; next; } "
+        r"/\[StepName]/ { print; } "
+        r"{ prevLine = $0; }'"
+    )
+    print(command)
+    process = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, text=True)
+    return process.stdout  # 返回流式输出
+
+
 def convert_speed_to_kbps(speed, unit):
-    """
-    将速度单位统一转换为 KB/s
-    :param speed: 原始速度值（浮点数或字符串形式）
-    :param unit: 原始速度单位（字符串，如 KB、MB、GB、TB）
-    :return: 转换为 KB/s 的浮点值
-    """
-    speed = float(speed)  # 确保为浮点类型
-    unit = unit.strip().upper()  # 去掉可能的空格并转换为大写
+    """将速度单位统一转换为 KB/s"""
+    speed = float(speed)
+    unit = unit.upper()
     if unit == "KB":
         return speed
     elif unit == "MB":
@@ -107,86 +123,74 @@ def parse_log_to_csv(log_file_path, file_alias):
 
     # 如果文件被重置（总行数小于记录的行号），从头开始读取
     if total_lines < last_line_number:
-        last_line_number = -1
+        last_line_number = 0
 
     temp_csv_file = get_csv_file(file_alias)
-
-    with open(log_file_path, "r", encoding="utf-8") as file, open(temp_csv_file, "w", newline="",
-                                                                  encoding="utf-8") as csv_file:
+    with open(temp_csv_file, "w", newline="", encoding="utf-8") as csv_file:
         csv_writer = csv.writer(csv_file)
         csv_writer.writerow([
-            "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
+            "record_time", "work_name", "job_name", "operator_name", "job_id",
             "total_records", "total_bytes", "speed_kb", "speed_rec", "error_records", "wait_time"
         ])
+        stream = extract_relevant_lines_with_stream(log_file_path, last_line_number + 1)
+        process_relevant_lines(stream, csv_writer)
 
-        # 跳过已处理的行
-        for _ in range(last_line_number + 1):
-            file.readline()
 
-        buffer = []  # 用于存储分块的日志内容
-        current_line_number = last_line_number
-
-        for line in file:
-            current_line_number += 1
-            if line.strip() == "":  # 空行是块的分隔符
-                if buffer:  # 如果 buffer 非空，处理该块
-                    process_log_block(buffer, csv_writer)
-                    buffer = []  # 清空缓冲区
-            else:
-                buffer.append(line.strip())  # 去掉行首尾的多余空格
-
-            # 如果读取到终止行号，停止读取
-            if current_line_number >= total_lines:
-                break
-
-        # 处理最后一块
-        if buffer:
-            process_log_block(buffer, csv_writer)
-
-    # 更新最后读取的行号
-    write_last_line_number(file_alias, current_line_number)
-    return temp_csv_file
+def process_relevant_lines(stream, csv_writer):
+    """流式处理日志内容"""
+    buffer = []
+    for line in stream:
+        line = line.strip()
+        if re.match(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}", line):  # 匹配新的时间戳块
+            if buffer:
+                process_log_block(buffer, csv_writer)
+                buffer = []
+        buffer.append(line)
+    if buffer:
+        process_log_block(buffer, csv_writer)
 
 
 def process_log_block(log_block, csv_writer):
-    """处理日志块并将解析结果写入 CSV"""
-    log_data = "\n".join(log_block).strip()  # 拼接块为完整的字符串
+    """
+    处理日志块并将解析结果写入 CSV。
 
-    # 匹配所有满足条件的日志段
-    matches = log_pattern.finditer(log_data)
+    参数:
+    - log_block: 日志块（行列表）
+    - csv_writer: CSV 写入器
+    """
+    block_str = "\n".join(log_block)
 
-    for match in matches:
-        # 提取并转换速度单位
-        source_speed = convert_speed_to_kbps(match.group('source_speed'), match.group('source_unit'))
-        target_speed = convert_speed_to_kbps(match.group('target_speed'), match.group('target_unit'))
+    # 检查是否有以 [StepName] 开头的行
+    if not any(line.lstrip().startswith("[StepName]") for line in log_block):
+        return  # 无效块，直接跳过
 
-        # 第一行数据：数据来源
+    # 提取公共信息
+    match = re.search(
+        r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) .*? "
+        r"job\[(?P<job_id>\d+)\]-workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\]",
+        block_str
+    )
+    if not match:
+        return
+
+    record_time = match.group("record_time")
+    job_id = match.group("job_id")
+    work_name = match.group("work_name")
+    job_name = match.group("job_name")
+
+    # 提取 Step 信息
+    for step_match in step_pattern.finditer(block_str):
+        speed_kb = convert_speed_to_kbps(step_match.group("speed"), step_match.group("unit"))
         csv_writer.writerow([
-            match.group('record_time'),
-            match.group('work_name'),
-            match.group('job_name'),
-            match.group('source_operator'),
-            match.group('thread_id'),
-            match.group('job_id'),
-            int(match.group('source_records')),
-            int(match.group('source_bytes')),
-            source_speed,
-            float(match.group('source_rec_speed')),
-            int(match.group('source_errors')),
-            float(match.group('source_wait'))
-        ])
-        # 第二行数据：数据去向
-        csv_writer.writerow([
-            match.group('record_time'),
-            match.group('work_name'),
-            match.group('job_name'),
-            match.group('target_operator'),
-            match.group('thread_id'),
-            match.group('job_id'),
-            int(match.group('target_records')),
-            int(match.group('target_bytes')),
-            target_speed,
-            float(match.group('target_rec_speed')),
-            int(match.group('target_errors')),
-            float(match.group('target_wait'))
+            record_time,
+            work_name,
+            job_name,
+            step_match.group("operator_name"),
+            job_id,
+            int(step_match.group("total_records")),
+            int(step_match.group("total_bytes")),
+            speed_kb,
+            float(step_match.group("speed_rec")),
+            int(step_match.group("error_records")),
+            float(step_match.group("wait_time")),
         ])

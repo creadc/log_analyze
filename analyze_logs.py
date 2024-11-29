@@ -52,17 +52,27 @@ def write_last_line_number(file_alias, line_number):
 
 def get_total_line_count(log_file_path):
     """获取文件总行数"""
+    # 先使用wc -l命令查，如果查不到使用python查
     try:
-        start = time.time()
-        with open(log_file_path, "r", encoding="utf-8") as file:
-            # 遍历文件每一行，使用 enumerate 快速统计行数
-            for line_count, _ in enumerate(file, start=1):
-                pass
-        print(time.time() - start)
-        return line_count
+        command = ['wc', '-l', f"'{log_file_path}'"]
+        print("执行命令:", ' '.join(command))
+        result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+        line_number = result.stdout.strip()
+        print(f'wc -l: {line_number}')
+        return line_number
     except Exception as e:
-        print(f"获取文件总行数失败: {e}")
-        return -1
+        try:
+            start = time.time()
+            with open(log_file_path, "r", encoding="utf-8") as file:
+                # 遍历文件每一行，使用 enumerate 快速统计行数
+                for line_count, _ in enumerate(file, start=1):
+                    pass
+            print(time.time() - start)
+            return line_count
+        except Exception as e:
+            print(f"获取文件总行数失败: {e}")
+            return -1
+
 
 def convert_speed_to_kbps(speed, unit):
     """
@@ -105,7 +115,7 @@ def parse_log_to_csv(log_file_path, file_alias):
         csv_writer = csv.writer(csv_file)
         csv_writer.writerow([
             "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
-            "total_records", "total_bytes", "speed_mb", "speed_rec", "error_records", "wait_time"
+            "total_records", "total_bytes", "speed_kb", "speed_rec", "error_records", "wait_time"
         ])
 
         # 跳过已处理的行

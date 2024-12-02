@@ -77,21 +77,14 @@ def get_total_line_count(log_file_path):
 
 
 def extract_relevant_lines_with_stream(log_file_path, start_line, end_line="$"):
-    """
-    使用 sed 和 awk 提取日志块。
-
-    参数:
-    - log_file_path: 日志文件路径
-    - start_line: 起始行
-    - end_line: 结束行，默认为 '$' 表示到文件末尾
-    """
+    """使用 sed 和 awk 命令提取日志块"""
     command = (
         f"sed -n '{start_line},{end_line}p' {log_file_path} | "
         "awk '/TotalWrite/ { print prevLine; print; prevLine = \"\"; next; } "
         r"/\[StepName]/ { print; } "
         r"{ prevLine = $0; }'"
     )
-    print(command)
+    print(f"执行命令: {command}")
     process = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, text=True)
     return process.stdout  # 返回流式输出
 
@@ -100,6 +93,8 @@ def convert_speed_to_kbps(speed, unit):
     """将速度单位统一转换为 KB/s"""
     speed = float(speed)
     unit = unit.upper()
+    if unit == "B":
+        return speed / 1024
     if unit == "KB":
         return speed
     elif unit == "MB":
@@ -143,30 +138,28 @@ def parse_log_to_csv(log_file_path, file_alias):
 def process_relevant_lines(stream, csv_writer):
     """流式处理日志内容"""
     buffer = []
+    total_processed = 0  # 统计写入csv的行数
     for line in stream:
         line = line.strip()
         if re.match(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}", line):  # 匹配新的时间戳块
             if buffer:
-                process_log_block(buffer, csv_writer)
+                total_processed += process_log_block(buffer, csv_writer)
                 buffer = []
         buffer.append(line)
     if buffer:
-        process_log_block(buffer, csv_writer)
+        total_processed += process_log_block(buffer, csv_writer)
+
+    print(f"输出到csv的日志行数: {total_processed}")
+    return total_processed
 
 
 def process_log_block(log_block, csv_writer):
-    """
-    处理日志块并将解析结果写入 CSV。
-
-    参数:
-    - log_block: 日志块（行列表）
-    - csv_writer: CSV 写入器
-    """
+    """处理日志块并将解析结果写入 CSV"""
     block_str = "\n".join(log_block)
 
     # 检查是否有以 [StepName] 开头的行
     if not any(line.lstrip().startswith("[StepName]") for line in log_block):
-        return  # 无效块，直接跳过
+        return 0 # 无效块，直接跳过
 
     # 提取公共信息
     match = re.search(
@@ -174,13 +167,15 @@ def process_log_block(log_block, csv_writer):
         block_str
     )
     if not match:
-        return
+        return 0
 
     record_time = match.group("record_time")
     work_name = match.group("work_name")
     job_name = match.group("job_name")
     job_id = match.group("job_id")
     thread_id = match.group("thread_id")
+
+    success_count = 0  # 统计成功写入行数
 
     # 提取 Step 信息
     for step_match in step_pattern.finditer(block_str):
@@ -199,3 +194,7 @@ def process_log_block(log_block, csv_writer):
             int(step_match.group("error_records")),
             float(step_match.group("wait_time")),
         ])
+
+        success_count += 1
+
+    return success_count

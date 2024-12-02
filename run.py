@@ -1,6 +1,6 @@
 import time
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from configparser import ConfigParser
 from analyze_logs import parse_log_to_csv
 from database_writer import batch_insert_to_db
@@ -32,14 +32,17 @@ def load_config():
 
     # 清理配置
     cleanup_days = config.getint("cleanup", "cleanup_days", fallback=7)
-    cleanup_time = config.get("cleanup", "cleanup_time", fallback="04:00")
+    cleanup_hour = config.get("cleanup", "cleanup_hour", fallback="04:00")
 
-    return db_configs, file_mappings, interval_time, cleanup_days, cleanup_time
+    return db_configs, file_mappings, interval_time, cleanup_days, cleanup_hour
 
 
 def main():
     """主函数"""
-    db_configs, file_mappings, interval_time, cleanup_days, cleanup_time = load_config()
+    db_configs, file_mappings, interval_time, cleanup_days, cleanup_hour = load_config()
+
+    # 初始化 last_cleanup_date 为前一天
+    last_cleanup_date = datetime.now().date() - timedelta(days=1)
 
     while True:
         try:
@@ -47,7 +50,6 @@ def main():
 
             for file_alias, file_config in file_mappings.items():
                 db_alias = file_config["database"]
-                table_name = file_config["table"]
                 log_file_path = file_config["path"]
 
                 # 解析日志到 CSV
@@ -58,20 +60,21 @@ def main():
                 if temp_csv_file is not None:
                     # 写入数据库
                     print(f"{datetime.now()} - 开始将文件 {file_alias} 数据写入数据库 {db_alias}")
-                    batch_insert_to_db(db_configs[db_alias], table_name, temp_csv_file)
+                    batch_insert_to_db(db_configs[db_alias], temp_csv_file)
                     print(f"{datetime.now()} - 文件 {file_alias} 数据写入数据库 {db_alias} 完成")
 
             # 检查是否到清理时间
-            now = datetime.now().strftime("%H:%M")
-            if now == cleanup_time:
-                print(f"{datetime.now()} - 开始清理数据库数据")
-                cleanup_old_data(db_configs, cleanup_days)
-                print(f"{datetime.now()} - 数据库清理完成")
+            now = datetime.now()
+            if last_cleanup_date is None or (now.hour == cleanup_hour and now.date() != last_cleanup_date):
+                print(f"{now} - 开始清理数据库数据")
+                cleanup_old_data(db_configs, file_mappings, cleanup_days)
+                last_cleanup_date = now.date()  # 记录本次清理日期
+                print(f"{now} - 数据库清理完成")
 
-            print(f"{datetime.now()} - 等待 5 分钟后继续")
+            print(f"{datetime.now()} - 等待 {interval_time} 分钟后继续......")
         except Exception as e:
             print(f"发生错误: {e}")
-        time.sleep(int(interval_time))
+        time.sleep(int(interval_time)*60)
 
 
 if __name__ == "__main__":

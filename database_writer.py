@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import mysql.connector
 import csv
 
@@ -40,6 +42,10 @@ def batch_insert_to_db(db_config, csv_file):
 
         batch = []
         for row in csv_reader:
+            # 新增一列插入时间
+            insert_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            row.append(insert_time)
+
             batch.append(row)
 
             # 每1024条数据插入一次
@@ -100,7 +106,7 @@ def insert_batch(cursor, table_name, batch):
     insert_query = f"""
     INSERT INTO {table_name} (
         record_time, work_name, job_name, operator_name, thread_id, job_id,
-        total_records, total_bytes, speed_kb, speed_rec, error_records, wait_time
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        total_records, total_bytes, speed_kb, speed_rec, error_records, wait_time, insert_time
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     cursor.executemany(insert_query, batch)

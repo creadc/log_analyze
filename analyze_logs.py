@@ -129,7 +129,7 @@ def parse_log_to_csv(log_file_path, file_alias):
     with open(temp_csv_file, "w", newline="", encoding="utf-8") as csv_file:
         csv_writer = csv.writer(csv_file)
         csv_writer.writerow([
-            "record_time", "work_name", "job_name", "operator_name", "job_id",
+            "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
             "total_records", "total_bytes", "speed_kb", "speed_rec", "error_records", "wait_time"
         ])
         stream = extract_relevant_lines_with_stream(log_file_path, last_line_number + 1)
@@ -166,17 +166,17 @@ def process_log_block(log_block, csv_writer):
 
     # 提取公共信息
     match = re.search(
-        r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) .*? "
-        r"job\[(?P<job_id>\d+)\]-workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\]",
+        r"(?P<record_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) calculate-job-executor-(?P<thread_id>\d+)-job\[(?P<job_id>\d+)\]-workName\[(?P<work_name>.*?)\]-jobName\[(?P<job_name>.*?)\].*?\n",
         block_str
     )
     if not match:
         return
 
     record_time = match.group("record_time")
-    job_id = match.group("job_id")
     work_name = match.group("work_name")
     job_name = match.group("job_name")
+    job_id = match.group("job_id")
+    thread_id = match.group("thread_id")
 
     # 提取 Step 信息
     for step_match in step_pattern.finditer(block_str):
@@ -186,6 +186,7 @@ def process_log_block(log_block, csv_writer):
             work_name,
             job_name,
             step_match.group("operator_name"),
+            thread_id,
             job_id,
             int(step_match.group("total_records")),
             int(step_match.group("total_bytes")),

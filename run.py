@@ -21,22 +21,25 @@ def load_config():
         for alias in config.options("databases")
     }
 
-    # 文件路径映射
+    # 要解析的文件
     file_mappings = {
         alias: json.loads(config.get("files", alias))
         for alias in config.options("files")
     }
 
+    # 间隔时长
+    interval_time = config.get("other", "interval_time", fallback=600)
+
     # 清理配置
     cleanup_days = config.getint("cleanup", "cleanup_days", fallback=7)
     cleanup_time = config.get("cleanup", "cleanup_time", fallback="04:00")
 
-    return db_configs, file_mappings, cleanup_days, cleanup_time
+    return db_configs, file_mappings, interval_time, cleanup_days, cleanup_time
 
 
 def main():
     """主函数"""
-    db_configs, file_mappings, cleanup_days, cleanup_time = load_config()
+    db_configs, file_mappings, interval_time, cleanup_days, cleanup_time = load_config()
 
     while True:
         try:
@@ -66,11 +69,9 @@ def main():
                 print(f"{datetime.now()} - 数据库清理完成")
 
             print(f"{datetime.now()} - 等待 5 分钟后继续")
-        # except Exception as e:
-        #     print(f"发生错误: {e}")
-        finally:
-            print(1)
-        time.sleep(300)
+        except Exception as e:
+            print(f"发生错误: {e}")
+        time.sleep(int(interval_time))
 
 
 if __name__ == "__main__":

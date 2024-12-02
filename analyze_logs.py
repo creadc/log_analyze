@@ -132,8 +132,12 @@ def parse_log_to_csv(log_file_path, file_alias):
             "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
             "total_records", "total_bytes", "speed_kb", "speed_rec", "error_records", "wait_time"
         ])
-        stream = extract_relevant_lines_with_stream(log_file_path, last_line_number + 1)
+        stream = extract_relevant_lines_with_stream(log_file_path, last_line_number + 1, total_lines)
         process_relevant_lines(stream, csv_writer)
+
+    # 更新最后读取的行号
+    write_last_line_number(file_alias, total_lines)
+    return temp_csv_file
 
 
 def process_relevant_lines(stream, csv_writer):

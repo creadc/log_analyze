@@ -4,6 +4,7 @@ import csv
 import subprocess
 import time
 import platform
+import requests
 
 # 日志解析正则表达式
 step_pattern = re.compile(
@@ -107,7 +108,24 @@ def convert_speed_to_kbps(speed, unit):
         raise ValueError(f"未知单位：{unit}")
 
 
-def parse_log_to_csv(log_file_path, file_alias):
+def get_jar_time(fdl_url):
+    version_url = fdl_url + "/system/info"
+    try:
+        response = requests.get(version_url)
+        if response.status_code == 200:
+            res = response.json()
+            target_key = "DP-Activator_Module_Name"
+            target_jar_time = next(
+                (item["jarTime"] for item in res["data"]["versionInfo"] if item["nameLocaleKey"] == target_key),
+                None)
+            return target_jar_time
+        else:
+            return None
+    except requests.RequestException:
+        return None
+
+
+def parse_log_to_csv(log_file_path, file_alias, fdl_url):
     """解析日志并存储到CSV文件中"""
     last_line_number = read_last_line_number(file_alias)
     total_lines = get_total_line_count(log_file_path)
@@ -120,22 +138,25 @@ def parse_log_to_csv(log_file_path, file_alias):
     if total_lines < last_line_number:
         last_line_number = 0
 
+    # 获取当前jar包版本
+    jar_time = get_jar_time(fdl_url)
+
     temp_csv_file = get_csv_file(file_alias)
     with open(temp_csv_file, "w", newline="", encoding="utf-8") as csv_file:
         csv_writer = csv.writer(csv_file)
         csv_writer.writerow([
-            "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
-            "total_records", "total_bytes", "speed_kb", "speed_rec", "error_records", "wait_time"
+            "environment_name", "record_time", "work_name", "job_name", "operator_name", "thread_id", "job_id",
+            "total_records", "total_bytes", "speed_kb", "speed_rec", "error_records", "wait_time", "jar_time"
         ])
         stream = extract_relevant_lines_with_stream(log_file_path, last_line_number + 1, total_lines)
-        process_relevant_lines(stream, csv_writer)
+        process_relevant_lines(stream, csv_writer, file_alias, jar_time)
 
     # 更新最后读取的行号
     write_last_line_number(file_alias, total_lines)
     return temp_csv_file
 
 
-def process_relevant_lines(stream, csv_writer):
+def process_relevant_lines(stream, csv_writer, file_alias, jar_time):
     """流式处理日志内容"""
     buffer = []
     total_processed = 0  # 统计写入csv的行数
@@ -143,17 +164,17 @@ def process_relevant_lines(stream, csv_writer):
         line = line.strip()
         if re.match(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}", line):  # 匹配新的时间戳块
             if buffer:
-                total_processed += process_log_block(buffer, csv_writer)
+                total_processed += process_log_block(buffer, csv_writer, file_alias, jar_time)
                 buffer = []
         buffer.append(line)
     if buffer:
-        total_processed += process_log_block(buffer, csv_writer)
+        total_processed += process_log_block(buffer, csv_writer, file_alias, jar_time)
 
     print(f"输出到csv的日志行数: {total_processed}")
     return total_processed
 
 
-def process_log_block(log_block, csv_writer):
+def process_log_block(log_block, csv_writer, file_alias, jar_time):
     """处理日志块并将解析结果写入 CSV"""
     block_str = "\n".join(log_block)
 
@@ -181,6 +202,7 @@ def process_log_block(log_block, csv_writer):
     for step_match in step_pattern.finditer(block_str):
         speed_kb = convert_speed_to_kbps(step_match.group("speed"), step_match.group("unit"))
         csv_writer.writerow([
+            file_alias,
             record_time,
             work_name,
             job_name,
@@ -193,6 +215,7 @@ def process_log_block(log_block, csv_writer):
             float(step_match.group("speed_rec")),
             int(step_match.group("error_records")),
             float(step_match.group("wait_time")),
+            jar_time
         ])
 
         success_count += 1

@@ -1,1 +1,2 @@
-mysql-connector
+mysql-connector==2.2.9
+requests~=2.27.1

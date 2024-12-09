@@ -39,22 +39,21 @@ def load_config():
 
 def main():
     """主函数"""
-    db_configs, file_mappings, interval_time, cleanup_days, cleanup_hour = load_config()
-
     # 初始化 last_cleanup_date 为前一天
     last_cleanup_date = datetime.now().date() - timedelta(days=1)
 
     while True:
         try:
             print(f"{datetime.now()} - 开始日志解析任务")
-
+            db_configs, file_mappings, interval_time, cleanup_days, cleanup_hour = load_config()
             for file_alias, file_config in file_mappings.items():
                 db_alias = file_config["database"]
                 log_file_path = file_config["path"]
+                fdl_url = file_config["url"]
 
                 # 解析日志到 CSV
                 print(f"{datetime.now()} - 开始解析文件 {file_alias}")
-                temp_csv_file = parse_log_to_csv(log_file_path, file_alias)
+                temp_csv_file = parse_log_to_csv(log_file_path, file_alias, fdl_url)
                 print(f"{datetime.now()} - 文件 {file_alias} 解析完成，生成 CSV: {temp_csv_file}")
 
                 if temp_csv_file is not None:

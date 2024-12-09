@@ -5,6 +5,7 @@ import csv
 
 CREATE_TABLE_SQL = """
 CREATE TABLE `{table_name}` (
+    `environment_name` varchar(255) NOT NULL,
     `record_time` datetime NOT NULL,
     `work_name` varchar(255) NOT NULL,
     `job_name` varchar(255) NOT NULL,
@@ -17,7 +18,9 @@ CREATE TABLE `{table_name}` (
     `speed_rec` int(11) DEFAULT NULL,
     `error_records` bigint(20) DEFAULT NULL,
     `wait_time` float DEFAULT NULL,
-    PRIMARY KEY (`record_time`,`work_name`,`job_name`,`operator_name`,`thread_id`,`job_id`)
+    `jar_time` varchar(255) DEFAULT NULL,
+    `insert_time` datetime  DEFAULT NULL,
+    PRIMARY KEY (`environment_name`, `record_time`,`work_name`,`job_name`,`operator_name`)
 )
 """
 
@@ -105,8 +108,8 @@ def insert_batch(cursor, table_name, batch):
     """插入一批数据"""
     insert_query = f"""
     INSERT INTO {table_name} (
-        record_time, work_name, job_name, operator_name, thread_id, job_id,
-        total_records, total_bytes, speed_kb, speed_rec, error_records, wait_time, insert_time
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        environment_name, record_time, work_name, job_name, operator_name, thread_id, job_id,
+        total_records, total_bytes, speed_kb, speed_rec, error_records, wait_time, jar_time, insert_time
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     cursor.executemany(insert_query, batch)

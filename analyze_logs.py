@@ -131,7 +131,7 @@ def parse_log_to_csv(log_file_path, file_alias, fdl_url):
     total_lines = get_total_line_count(log_file_path)
 
     if total_lines == -1:
-        print("无法获取文件总行数，跳过解析")
+        print(f"无法获取文件总行数，跳过解析")
         return None
 
     # 如果文件被重置（总行数小于记录的行号），从头开始读取

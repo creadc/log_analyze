@@ -23,6 +23,7 @@ def load_port():
     """加载端口配置"""
     config = ConfigParser()
     config.read(CONFIG_FILE, encoding='utf-8-sig')
+    a = config.getint("server", "port")
     return config.getint("server", "port", fallback=18081)
 
 

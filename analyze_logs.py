@@ -108,24 +108,54 @@ def convert_speed_to_kbps(speed, unit):
         raise ValueError(f"未知单位：{unit}")
 
 
-def get_jar_time(fdl_url):
-    version_url = fdl_url + "/system/info"
+def get_jar_time(fdl_url, username, password):
+    login_url = fdl_url + "/login"
+    info_url = fdl_url + "/v10/register/info"
+
     try:
-        response = requests.get(version_url)
-        if response.status_code == 200:
-            res = response.json()
-            target_key = "DP-Activator_Module_Name"
-            target_jar_time = next(
-                (item["jarTime"] for item in res["data"]["versionInfo"] if item["nameLocaleKey"] == target_key),
-                None)
-            return target_jar_time
-        else:
+        # 登录获取 token
+        login_payload = {
+            "username": username,
+            "password": password
+        }
+        login_response = requests.post(login_url, json=login_payload)
+        if login_response.status_code != 200:
             return None
+
+        login_data = login_response.json()
+        token = login_data.get("data").get("accessToken")
+        if not token:
+            return None
+
+        # 使用 token 获取注册信息
+        headers = {
+            "Authorization": f"Bearer {token}"
+        }
+        info_response = requests.get(info_url, headers=headers)
+        if info_response.status_code != 200:
+            return None
+
+        info_data = info_response.json()
+
+        # Step 3: 解析 jarTime
+        target_key = "DP-Activator_Module_Name"
+        id_info_list = info_data.get("data", {}).get("idInfoList", [])
+        if not id_info_list:
+            return None
+
+        version_info = id_info_list[0].get("ob", {}).get("versionInfo", [])
+        target_jar_time = next(
+            (item["jarTime"] for item in version_info if item.get("nameLocaleKey") == target_key),
+            None
+        )
+
+        return target_jar_time
+
     except requests.RequestException:
         return None
 
 
-def parse_log_to_csv(log_file_path, file_alias, fdl_url):
+def parse_log_to_csv(log_file_path, file_alias, fdl_url, username, password):
     """解析日志并存储到CSV文件中"""
     last_line_number = read_last_line_number(file_alias)
     total_lines = get_total_line_count(log_file_path)
@@ -139,7 +169,7 @@ def parse_log_to_csv(log_file_path, file_alias, fdl_url):
         last_line_number = 0
 
     # 获取当前jar包版本
-    jar_time = get_jar_time(fdl_url)
+    jar_time = get_jar_time(fdl_url, username, password)
 
     temp_csv_file = get_csv_file(file_alias)
     with open(temp_csv_file, "w", newline="", encoding="utf-8") as csv_file:

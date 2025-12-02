@@ -67,10 +67,12 @@ def log_analyze():
                 db_alias = file_config["database"]
                 log_file_path = file_config["path"]
                 fdl_url = file_config["url"]
+                username = file_config.get("username", "1")
+                password = file_config.get("password", "1")
 
                 # 解析日志到 CSV
                 print(f"{datetime.now()} - 开始解析文件 {file_alias}")
-                temp_csv_file = parse_log_to_csv(log_file_path, file_alias, fdl_url)
+                temp_csv_file = parse_log_to_csv(log_file_path, file_alias, fdl_url, username, password)
                 print(f"{datetime.now()} - 文件 {file_alias} 解析完成，生成 CSV: {temp_csv_file}")
 
                 if temp_csv_file is not None:

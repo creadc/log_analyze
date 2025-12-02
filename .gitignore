@@ -1,2 +1,5 @@
 data
 .idea/
+/log_analyze.log
+/data
+/test_file
